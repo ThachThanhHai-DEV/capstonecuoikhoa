@@ -1,42 +1,55 @@
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { apiRequest } from "@/lib/api";
 import type { CongViecViewModel, LoaiCongViecViewModel } from "@/types/fiverr";
 import { JobCard } from "@/components/jobs/JobCard";
 
-type JobsPageProps = {
-  searchParams: Promise<{
-    q?: string;
-    categoryId?: string;
-  }>;
-};
+function JobsContent() {
+  const searchParams = useSearchParams();
+  const q = searchParams.get("q") || "";
+  const categoryId = searchParams.get("categoryId") || "";
 
-export default async function JobsPage({ searchParams }: JobsPageProps) {
-  const { q = "", categoryId = "" } = await searchParams;
   const keyword = q.trim().toLowerCase();
   const selectedCategoryId = Number(categoryId) || 0;
 
-  let categories: LoaiCongViecViewModel[] = [];
-  let jobs: CongViecViewModel[] = [];
-  let errorMsg = "";
+  const [categories, setCategories] = useState<LoaiCongViecViewModel[]>([]);
+  const [jobs, setJobs] = useState<CongViecViewModel[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
 
-  try {
-    const [categoriesRes, jobsRes] = await Promise.all([
-      apiRequest<LoaiCongViecViewModel[]>("/loai-cong-viec", {
-        revalidate: 60,
-      }),
-      apiRequest<CongViecViewModel[]>("/cong-viec", {
-        revalidate: 60,
-      }),
-    ]);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setErrorMsg("");
 
-    categories = Array.isArray(categoriesRes.content)
-      ? categoriesRes.content
-      : [];
-    jobs = Array.isArray(jobsRes.content) ? jobsRes.content : [];
-  } catch (err) {
-    errorMsg =
-      err instanceof Error ? err.message : "Không thể tải danh sách dịch vụ.";
-  }
+    Promise.all([
+      apiRequest<LoaiCongViecViewModel[]>("/loai-cong-viec"),
+      apiRequest<CongViecViewModel[]>("/cong-viec"),
+    ])
+      .then(([categoriesRes, jobsRes]) => {
+        if (!active) return;
+        setCategories(
+          Array.isArray(categoriesRes.content) ? categoriesRes.content : []
+        );
+        setJobs(Array.isArray(jobsRes.content) ? jobsRes.content : []);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setErrorMsg(
+          err instanceof Error ? err.message : "Không thể tải danh sách dịch vụ."
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filteredJobs = jobs.filter((job) => {
     const matchesKeyword = keyword
@@ -56,7 +69,6 @@ export default async function JobsPage({ searchParams }: JobsPageProps) {
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-10">
-      {/* Tiêu đề & trạng thái bộ lọc */}
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
@@ -84,7 +96,6 @@ export default async function JobsPage({ searchParams }: JobsPageProps) {
         )}
       </div>
 
-      {/* Bộ lọc nhanh theo loại công việc */}
       {categories.length > 0 && (
         <div className="mb-8 flex flex-wrap items-center gap-2">
           <Link
@@ -121,8 +132,13 @@ export default async function JobsPage({ searchParams }: JobsPageProps) {
         </div>
       )}
 
-      {/* Nội dung danh sách */}
-      {errorMsg ? (
+      {loading ? (
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="h-64 animate-pulse rounded-2xl bg-slate-200" />
+          ))}
+        </div>
+      ) : errorMsg ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {errorMsg}
         </div>
@@ -143,5 +159,19 @@ export default async function JobsPage({ searchParams }: JobsPageProps) {
         </div>
       )}
     </main>
+  );
+}
+
+export default function JobsPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-7xl px-4 py-10">
+          <div className="h-64 animate-pulse rounded-2xl bg-slate-200" />
+        </main>
+      }
+    >
+      <JobsContent />
+    </Suspense>
   );
 }
